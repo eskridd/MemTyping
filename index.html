@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MemTyping</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;600&display=swap">
+<style>
+:root{--bg:#f5f5f2;--surface:#fff;--text:#1a1a18;--muted:#6b6b65;--line:#d8d8d2;--accent:#1d4ed8;--accent-soft:#e3eafc;--warn:#a16207;--r:6px;--sans:"IBM Plex Sans",system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;color-scheme:light dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#121211;--surface:#1b1b19;--text:#ecece8;--muted:#9a9a93;--line:#34342f;--accent:#7aa2ff;--accent-soft:#1f2a45;--warn:#e0b04a}}
+:root[data-theme=dark]{--bg:#121211;--surface:#1b1b19;--text:#ecece8;--muted:#9a9a93;--line:#34342f;--accent:#7aa2ff;--accent-soft:#1f2a45;--warn:#e0b04a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:400 1rem/1.55 var(--sans)}
+main{position:relative;max-width:720px;margin:0 auto;padding:28px 16px 48px}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:16px}
+h1{font:600 1.4rem/1.2 var(--sans);margin:0}
+.lead{margin:8px 0 20px;color:var(--muted);max-width:60ch}
+textarea{display:block;width:100%;height:104px;resize:vertical;padding:12px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface);color:var(--text);font:400 1rem/1.5 var(--mono)}
+textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent)}
+section{margin-top:28px;padding-top:16px;border-top:1px solid var(--line)}
+h2{font:600 .78rem/1 var(--sans);text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 12px}
+.line{display:grid;grid-template-columns:52px repeat(8,1fr);gap:4px;margin-bottom:4px}
+.addr{font:400 .72rem/1 var(--mono);color:var(--muted);align-self:center}
+.b{display:flex;flex-direction:column;align-items:center;justify-content:center;height:52px;border-radius:4px;background:var(--surface);border:1px solid var(--line);font:400 .9rem/1.1 var(--mono);color:var(--muted);transition:background .5s,color .5s,border-color .5s}
+.b i{font:normal .72rem/1 var(--mono);height:1em;margin-top:3px}
+.b.on{color:var(--text);background:var(--accent-soft);border-color:transparent}
+.b.hit{background:var(--accent);color:var(--bg);border-color:var(--accent);transition:none}
+.note{margin:12px 0 0;font-size:.85rem;color:var(--muted);max-width:60ch}
+.note.warn{color:var(--warn)}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px 20px;margin:0}
+dl div{border-left:2px solid var(--line);padding-left:10px;transition:border-color .5s}
+dl div.hit{border-color:var(--accent);transition:none}
+dt{font:400 .72rem/1.3 var(--mono);color:var(--muted)}
+dd{margin:2px 0 0;font:600 1.3rem/1.2 var(--mono)}
+#log{font:400 .8rem/1.7 var(--mono);height:8.6em;overflow:hidden;color:var(--muted)}
+#log div:first-child{color:var(--text)}
+.packet{position:absolute;left:0;top:0;width:8px;height:8px;border-radius:50%;background:var(--accent);pointer-events:none;z-index:3}
+button{min-height:44px;padding:0 16px;margin-top:28px;border-radius:var(--r);border:1px solid var(--line);background:var(--surface);color:var(--text);font:inherit;cursor:pointer}
+button:hover{border-color:var(--text)}
+button:active{background:var(--accent-soft)}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+[hidden]{display:none}
+@media(prefers-reduced-motion:reduce){.b,dl div{transition:none}}
+</style>
+</head>
+<body>
+<main id="root">
+<header><h1>Typing in memory</h1></header>
+<p class="lead">Each character you type is stored as bytes in RAM, and every edit rewrites some of them. Insert text in the middle and everything after it has to move.</p>
+<label for="input" class="lead" style="display:block;margin:0 0 8px">Type here</label>
+<textarea id="input" spellcheck="false" autofocus></textarea>
+<section aria-labelledby="hBuf">
+<h2 id="hBuf">Text buffer</h2>
+<div id="mem" role="group" aria-label="64 byte text buffer"></div>
+<p class="note">Bytes are the real UTF-8 encoding of your text. Addresses are illustrative, since the operating system chooses the real ones.</p>
+<p class="note warn" id="full" role="status" hidden>The buffer holds 64 bytes. Anything past that is dropped.</p>
+</section>
+<section aria-labelledby="hVal">
+<h2 id="hVal">Values the editor updates alongside</h2>
+<dl>
+<div id="mLen"><dt>length @ 0x2000</dt><dd>0</dd></div>
+<div id="mCur"><dt>cursor @ 0x2004</dt><dd>0</dd></div>
+<div id="mLast"><dt>writes in last edit</dt><dd>0</dd></div>
+<div id="mWr"><dt>writes in total</dt><dd>0</dd></div>
+</dl>
+</section>
+<section aria-labelledby="hLog">
+<h2 id="hLog">Write log</h2>
+<div id="log" role="log" aria-live="off"><div>No writes yet.</div></div>
+</section>
+<button id="theme" type="button">Switch theme</button>
+</main>
+<script>
+const SIZE=64
+const PER_ROW=8
+const BASE=0x1000
+const META_WRITES=2
+const MAX_PACKETS=20
+const MAX_LOG=8
+const LOG_SAMPLE=4
+const root=document.getElementById("root")
+const input=document.getElementById("input")
+const mem=document.getElementById("mem")
+const log=document.getElementById("log")
+const full=document.getElementById("full")
+const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches
+const encoder=new TextEncoder()
+const hex=(n,w=2)=>n.toString(16).toUpperCase().padStart(w,"0")
+const glyph=v=>v>31&&v<127?String.fromCharCode(v):""
+const cells=[]
+let current=new Uint8Array(SIZE)
+let total=0
+let started=false
+
+for(let r=0;r<SIZE/PER_ROW;r++){
+const line=document.createElement("div")
+line.className="line"
+const label=document.createElement("span")
+label.className="addr"
+label.textContent="0x"+hex(BASE+r*PER_ROW,4)
+line.append(label)
+for(let c=0;c<PER_ROW;c++){
+const b=document.createElement("div")
+b.className="b"
+b.append(document.createTextNode("00"),document.createElement("i"))
+line.append(b)
+cells.push(b)
+}
+mem.append(line)
+}
+
+function flash(el){
+el.classList.add("hit")
+requestAnimationFrame(()=>requestAnimationFrame(()=>el.classList.remove("hit")))
+}
+
+function launch(target){
+if(reduce)return
+const a=input.getBoundingClientRect()
+const r=root.getBoundingClientRect()
+const t=target.getBoundingClientRect()
+const p=document.createElement("div")
+p.className="packet"
+root.append(p)
+const x0=a.left-r.left+a.width*(.3+Math.random()*.4)
+const y0=a.bottom-r.top
+const x1=t.left-r.left+t.width/2-4
+const y1=t.top-r.top+t.height/2-4
+p.animate([{transform:`translate(${x0}px,${y0}px)`},{transform:`translate(${x1}px,${y1}px)`}],{duration:380+Math.random()*160,easing:"ease-in"}).onfinish=()=>p.remove()
+}
+
+function setValue(id,value){
+const box=document.getElementById(id)
+box.querySelector("dd").textContent=value
+flash(box)
+}
+
+function paint(i,v){
+const b=cells[i]
+b.firstChild.nodeValue=hex(v)
+b.lastChild.textContent=glyph(v)
+b.classList.toggle("on",v!==0)
+flash(b)
+}
+
+function addLog(text){
+if(!started){log.textContent="";started=true}
+const d=document.createElement("div")
+d.textContent=text
+log.prepend(d)
+while(log.children.length>MAX_LOG)log.lastChild.remove()
+}
+
+function sync(){
+const all=encoder.encode(input.value)
+full.hidden=all.length<=SIZE
+const next=new Uint8Array(SIZE)
+next.set(all.slice(0,SIZE))
+let writes=0
+for(let i=0;i<SIZE;i++){
+if(next[i]===current[i])continue
+paint(i,next[i])
+if(writes<MAX_PACKETS)launch(cells[i])
+if(writes<LOG_SAMPLE){
+const g=glyph(next[i])
+addLog(`WRITE 0x${hex(BASE+i,4)} <- 0x${hex(next[i])}${g?` '${g}'`:""}`)
+}
+writes++
+}
+if(writes>LOG_SAMPLE)addLog(`${writes-LOG_SAMPLE} more bytes rewritten`)
+current=next
+total+=writes+META_WRITES
+setValue("mLen",Math.min(all.length,SIZE))
+setValue("mCur",input.selectionStart)
+setValue("mLast",writes+META_WRITES)
+setValue("mWr",total)
+}
+
+function showCursor(){
+document.querySelector("#mCur dd").textContent=input.selectionStart
+}
+
+input.addEventListener("input",sync)
+input.addEventListener("keyup",showCursor)
+input.addEventListener("click",showCursor)
+document.getElementById("theme").addEventListener("click",()=>{
+const el=document.documentElement
+const dark=el.dataset.theme?el.dataset.theme==="dark":matchMedia("(prefers-color-scheme: dark)").matches
+el.dataset.theme=dark?"light":"dark"
+})
+</script>
+</body>
+</html>
